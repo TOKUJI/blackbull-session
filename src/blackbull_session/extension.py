@@ -15,9 +15,12 @@ Wire format (Base64URL-encoded payload + "." + hex MAC)::
     <urlsafe-b64-no-padding(json-bytes)>.<hex-hmac-sha256(json-bytes)>
 
 The cookie is dispatched on every response that touched
-``scope['session']`` in a way that modified it (see ``_SessionDict``);
-unmodified sessions trigger no ``Set-Cookie`` header, so a 304 /
-cache-friendly response stays cache-friendly.
+``conn.state['session']`` in a way that modified it (see
+``_SessionDict``); unmodified sessions trigger no ``Set-Cookie`` header,
+so a 304 / cache-friendly response stays cache-friendly.  On the H1
+native path the ``Set-Cookie`` is appended to the response's native header
+arm; on the H2 / external ASGI lanes it is appended to the
+``http.response.start`` dict — both shapes are handled by ``wrapped_send``.
 """
 from __future__ import annotations
 
@@ -199,43 +202,79 @@ class SessionExtension:
 
     # ----- middleware --------------------------------------------------
 
-    async def __call__(self, scope, receive, send, call_next):
-        if scope.get('type') not in ('http', 'websocket'):
-            await call_next(scope, receive, send)
+    async def __call__(self, conn, receive, send, call_next):
+        # BlackBull threads a native Connection end to end, so the session
+        # lives on ``conn.state['session']`` (the native API).  A raw ASGI
+        # scope dict is tolerated for direct drives: the type / headers /
+        # session reads fall back to the dict keys below, so both shapes
+        # work.
+        if isinstance(conn, dict):
+            rtype = conn.get('type')
+        else:
+            rtype = conn.type
+        if rtype not in ('http', 'websocket'):
+            await call_next(conn, receive, send)
             return
 
-        session = _SessionDict(self._load(scope))
-        scope['session'] = session
+        session = _SessionDict(self._load(conn))
+        if isinstance(conn, dict):
+            conn['session'] = session
+        else:
+            conn.state['session'] = session
 
         # WebSocket scopes get a read-only session view — there's no
         # response.start to mutate.
-        if scope.get('type') == 'websocket':
-            await call_next(scope, receive, send)
+        if rtype == 'websocket':
+            await call_next(conn, receive, send)
             return
 
         async def wrapped_send(event):
-            # The ``@as_middleware`` class decorator normalises
-            # ``call_next`` so any Response / JSONResponse from the
-            # handler arrives here as a plain dict event.
-            if (event.get('type') == ASGIEvent.HTTP_RESPONSE_START
-                    and session._modified):
-                headers = list(event.get('headers', []))
+            # The ``@as_middleware`` class decorator normalises ``call_next``
+            # so the handler's sends arrive here as a single representation:
+            # a NativeResponse on the H1 native path, an ASGI dict elsewhere.
+            # The Set-Cookie lands on the start / header arm — never on body
+            # chunks or trailers — and only when the session was modified.
+            if not session._modified:
+                await send(event)
+                return
+            from blackbull.native import NativeResponse  # noqa: PLC0415
+            if isinstance(event, NativeResponse):
+                # H1 native path — presence is `is not None`, never
+                # truthiness; the header-arm append is zero-copy.
+                if event.header is None:
+                    await send(event)
+                    return
                 cookie = self._make_cookie(session)
                 if len(cookie) > self._COOKIE_WARN_SIZE:
                     logger.warning(
                         'session cookie is %d bytes — most browsers cap at '
                         '~4 KiB.  Consider moving large state to a server-side '
                         'store.', len(cookie))
+                # Two-arg form: append a single (name, value) pair.  The
+                # one-arg form takes a *list* of pairs.
+                event.header.append(b'set-cookie', cookie)
+            elif event.get('type') == ASGIEvent.HTTP_RESPONSE_START:
+                # H2 / external ASGI lane — plain dict start event.
+                cookie = self._make_cookie(session)
+                if len(cookie) > self._COOKIE_WARN_SIZE:
+                    logger.warning(
+                        'session cookie is %d bytes — most browsers cap at '
+                        '~4 KiB.  Consider moving large state to a server-side '
+                        'store.', len(cookie))
+                headers = list(event.get('headers', []))
                 headers.append((b'set-cookie', cookie))
                 event = {**event, 'headers': headers}
+            else:
+                await send(event)
+                return
             await send(event)
 
-        await call_next(scope, receive, wrapped_send)
+        await call_next(conn, receive, wrapped_send)
 
     # ----- read --------------------------------------------------------
 
-    def _load(self, scope) -> dict:
-        cookie_header = self._cookie_header(scope)
+    def _load(self, conn) -> dict:
+        cookie_header = self._cookie_header(conn)
         if not cookie_header:
             return {}
         cookies = _parse_cookie_header(cookie_header)
@@ -245,8 +284,12 @@ class SessionExtension:
         return self._decode(raw)
 
     @staticmethod
-    def _cookie_header(scope) -> bytes:
-        for name, value in scope.get('headers', []):
+    def _cookie_header(conn) -> bytes:
+        # A native Connection carries a ``Headers`` of (bytes, bytes) pairs;
+        # a raw scope dict carries a ``headers`` list of the same shape.
+        headers = conn.headers if not isinstance(conn, dict) \
+            else conn.get('headers', [])
+        for name, value in headers:
             if name.lower() == b'cookie':
                 return value
         return b''

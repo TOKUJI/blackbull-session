@@ -118,3 +118,160 @@ def test_empty_session_emits_deletion_cookie():
     ext = SessionExtension(secret=SECRET)
     cookie = ext._make_cookie({})
     assert b'Max-Age=0' in cookie
+
+
+# ---------------------------------------------------------------------------
+# Middleware behaviour — native Connection + ASGI dict lanes
+# (native-ization, Sprint 92: the H1 path carries NativeResponse; the H2 /
+# external-ASGI lane keeps dicts.  Both shapes must get the Set-Cookie.)
+# ---------------------------------------------------------------------------
+
+def _conn(path='/', method='GET', http_version='1.1', headers=None):
+    from blackbull.connection import Connection
+    from blackbull.headers import Headers
+    return Connection(type='http', http_version=http_version, method=method,
+                      scheme='http', path=path, raw_path=path.encode(),
+                      query_string=b'', root_path='',
+                      headers=Headers(headers or [(b'host', b'localhost')]),
+                      client=('127.0.0.1', 5), server=('localhost', 80),
+                      extensions={})
+
+
+async def _drive(app, conn):
+    sent = []
+
+    async def receive():
+        return {'type': 'http.request', 'body': b'', 'more_body': False}
+
+    async def send(ev):
+        sent.append(ev)
+
+    await app(conn, receive, send)
+    return sent
+
+
+def _set_cookie_of(start):
+    """Read ``set-cookie`` off a NativeResponse header arm or a start dict.
+    Returns ``None`` when absent (a header-arm ``get`` yields the empty
+    default, normalised to None here)."""
+    if hasattr(start, 'header'):          # NativeResponse header arm
+        v = start.header.get(b'set-cookie')
+        return v or None
+    for k, v in start.get('headers', []):
+        if k.lower() == b'set-cookie':
+            return v
+    return None
+
+
+@pytest.mark.asyncio
+async def test_native_path_sets_cookie_on_header_arm():
+    """H1 native path: a modified session lands Set-Cookie on the native
+    header arm, and the handler reads the session via ``conn.state``."""
+    app = BlackBull()
+    SessionExtension(app, secret=SECRET, secure=False)
+
+    @app.route(path='/set')
+    async def set_session(conn):
+        conn.state['session']['user'] = 'alice'
+        return b'set'
+
+    sent = await _drive(app, _conn('/set'))
+    start = next(e for e in sent
+                 if hasattr(e, 'header') and e.header is not None)
+    cookie = _set_cookie_of(start)
+    assert cookie is not None and b'session=' in cookie
+    # the native header arm is a single NativeResponse carrying the body too
+    assert any(hasattr(e, 'body') and e.body == b'set' for e in sent)
+
+
+@pytest.mark.asyncio
+async def test_native_path_unmodified_sends_no_cookie():
+    """Read-only handlers must not emit Set-Cookie (cache-friendly)."""
+    app = BlackBull()
+    SessionExtension(app, secret=SECRET, secure=False)
+
+    @app.route(path='/read')
+    async def read_session(conn):
+        _ = conn.state['session'].get('user')   # read only
+        return b'ok'
+
+    sent = await _drive(app, _conn('/read'))
+    start = next(e for e in sent
+                 if hasattr(e, 'header') and e.header is not None)
+    assert _set_cookie_of(start) is None
+
+
+@pytest.mark.asyncio
+async def test_h2_path_sets_cookie_on_start_dict():
+    """H2 lane (dict contract): a modified session lands Set-Cookie on the
+    ``http.response.start`` dict — the sender has no native arm yet."""
+    app = BlackBull()
+    SessionExtension(app, secret=SECRET, secure=False)
+
+    @app.route(path='/set')
+    async def set_session(conn):
+        conn.state['session']['user'] = 'alice'
+        return b'set'
+
+    sent = await _drive(app, _conn('/set', http_version='2'))
+    start = next(e for e in sent
+                 if isinstance(e, dict)
+                 and e.get('type') == 'http.response.start')
+    assert _set_cookie_of(start) is not None
+
+
+@pytest.mark.asyncio
+async def test_raw_scope_dict_drive_stores_session_on_dict():
+    """Direct drive with a raw ASGI scope dict (no Connection): the session
+    is exposed via ``scope['session']`` and the start dict gets the cookie."""
+    from blackbull_session import SessionExtension as SE
+    ext = SE(secret=SECRET, secure=False)
+    scope = {'type': 'http', 'method': 'GET', 'headers': []}
+    sent = []
+
+    async def receive():
+        return {'type': 'http.request', 'body': b'', 'more_body': False}
+
+    async def send(ev):
+        sent.append(ev)
+
+    async def call_next(scope, receive, send):
+        scope['session']['hits'] = scope['session'].get('hits', 0) + 1
+        await send({'type': 'http.response.start', 'status': 200,
+                    'headers': []})
+        await send({'type': 'http.response.body', 'body': b'ok',
+                    'more_body': False})
+
+    await ext(scope, receive, send, call_next)
+    assert scope['session']['hits'] == 1
+    # The @as_middleware normalisation defaults to the native contract, so
+    # the forwarded events are NativeResponse (header arm carries the cookie).
+    start = next(e for e in sent
+                 if hasattr(e, 'header') and e.header is not None)
+    assert _set_cookie_of(start) is not None
+
+
+@pytest.mark.asyncio
+async def test_testclient_roundtrip_set_then_read():
+    """End-to-end: set a session value, then read it back on the next
+    request via the cookie (TestClient full stack)."""
+    from blackbull.testing import TestClient
+    app = BlackBull()
+    SessionExtension(app, secret=SECRET, secure=False)
+
+    @app.route(path='/set')
+    async def set_session(conn):
+        conn.state['session']['user'] = 'alice'
+        return b'set'
+
+    @app.route(path='/whoami')
+    async def whoami(conn):
+        return conn.state['session'].get('user', b'anon')
+
+    with TestClient(app) as client:
+        r1 = client.get('/set')
+        assert r1.status_code == 200
+        assert 'session' in r1.cookies
+        r2 = client.get('/whoami')
+        assert r2.status_code == 200
+        assert r2.text == 'alice'

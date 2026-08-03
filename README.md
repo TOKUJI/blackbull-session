@@ -44,10 +44,12 @@ session = SessionExtension(secret=os.environ['BB_SESSION_SECRET'])
 session.init_app(app)
 
 @app.route(path='/')
-async def index(scope, receive, send):
-    user = scope['session'].get('user')
-    scope['session']['hits'] = scope['session'].get('hits', 0) + 1
-    await send(...)
+async def index(conn):
+    # BlackBull threads a native Connection — the session lives on
+    # ``conn.state['session']``.
+    user = conn.state['session'].get('user')
+    conn.state['session']['hits'] = conn.state['session'].get('hits', 0) + 1
+    return ...
 ```
 
 After `init_app(app)`, the live extension is reachable at `app.extensions['session']`.
