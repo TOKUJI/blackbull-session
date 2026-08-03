@@ -122,8 +122,10 @@ def test_empty_session_emits_deletion_cookie():
 
 # ---------------------------------------------------------------------------
 # Middleware behaviour — native Connection + ASGI dict lanes
-# (native-ization, Sprint 92: the H1 path carries NativeResponse; the H2 /
-# external-ASGI lane keeps dicts.  Both shapes must get the Set-Cookie.)
+# (native-ization, Sprint 92: the H1 path carries NativeResponse; Sprint 93
+# extended the native seam to H2, so both HTTP lanes carry NativeResponse and
+# only the external-ASGI / raw-scope drives keep dicts.  Both shapes must get
+# the Set-Cookie.)
 # ---------------------------------------------------------------------------
 
 def _conn(path='/', method='GET', http_version='1.1', headers=None):
@@ -202,9 +204,10 @@ async def test_native_path_unmodified_sends_no_cookie():
 
 
 @pytest.mark.asyncio
-async def test_h2_path_sets_cookie_on_start_dict():
-    """H2 lane (dict contract): a modified session lands Set-Cookie on the
-    ``http.response.start`` dict — the sender has no native arm yet."""
+async def test_h2_path_sets_cookie_on_native_header_arm():
+    """H2 lane is native since BlackBull Sprint 93 (HTTP2Sender native arm):
+    a modified session lands Set-Cookie on the NativeResponse header arm —
+    the sender consumes the object directly, no dict lane needed."""
     app = BlackBull()
     SessionExtension(app, secret=SECRET, secure=False)
 
@@ -215,8 +218,7 @@ async def test_h2_path_sets_cookie_on_start_dict():
 
     sent = await _drive(app, _conn('/set', http_version='2'))
     start = next(e for e in sent
-                 if isinstance(e, dict)
-                 and e.get('type') == 'http.response.start')
+                 if hasattr(e, 'header') and e.header is not None)
     assert _set_cookie_of(start) is not None
 
 

@@ -17,10 +17,11 @@ Wire format (Base64URL-encoded payload + "." + hex MAC)::
 The cookie is dispatched on every response that touched
 ``conn.state['session']`` in a way that modified it (see
 ``_SessionDict``); unmodified sessions trigger no ``Set-Cookie`` header,
-so a 304 / cache-friendly response stays cache-friendly.  On the H1
-native path the ``Set-Cookie`` is appended to the response's native header
-arm; on the H2 / external ASGI lanes it is appended to the
-``http.response.start`` dict — both shapes are handled by ``wrapped_send``.
+so a 304 / cache-friendly response stays cache-friendly.  On the native
+HTTP path (H1 + H2 since BlackBull Sprint 93) the ``Set-Cookie`` is
+appended to the response's native header arm; on the WebSocket /
+external-ASGI lanes it is appended to the ``http.response.start`` dict —
+both shapes are handled by ``wrapped_send``.
 """
 from __future__ import annotations
 
@@ -231,15 +232,17 @@ class SessionExtension:
         async def wrapped_send(event):
             # The ``@as_middleware`` class decorator normalises ``call_next``
             # so the handler's sends arrive here as a single representation:
-            # a NativeResponse on the H1 native path, an ASGI dict elsewhere.
-            # The Set-Cookie lands on the start / header arm — never on body
-            # chunks or trailers — and only when the session was modified.
+            # a NativeResponse on the HTTP path (H1 + H2 since BlackBull
+            # Sprint 93), an ASGI dict on the WebSocket / external-ASGI
+            # lanes.  The Set-Cookie lands on the start / header arm — never
+            # on body chunks or trailers — and only when the session was
+            # modified.
             if not session._modified:
                 await send(event)
                 return
             from blackbull.native import NativeResponse  # noqa: PLC0415
             if isinstance(event, NativeResponse):
-                # H1 native path — presence is `is not None`, never
+                # Native HTTP path — presence is `is not None`, never
                 # truthiness; the header-arm append is zero-copy.
                 if event.header is None:
                     await send(event)
