@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [master]
+  schedule:
+    - cron: '23 1 * * 1'  # Monday 10:23 JST
 
 permissions:
   contents: read
