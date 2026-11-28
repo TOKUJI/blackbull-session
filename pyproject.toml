@@ -3,7 +3,7 @@ name = "blackbull-session"
 # ZeroVer (0.MINOR.PATCH).  Alpha suffix (aN) used during the TestPyPI
 # rehearsal cycle; first stable cut will be 0.1.0.
 version = "0.1.0a1"
-description = "Signed-cookie session extension for the BlackBull ASGI framework."
+description = "Signed-cookie sessions for the BlackBull native Python web framework."
 readme = "README.md"
 requires-python = ">=3.11"
 
@@ -14,7 +14,7 @@ authors = [
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 
-keywords = ["asgi", "blackbull", "session", "cookie", "middleware"]
+keywords = ["blackbull", "session", "cookie", "middleware"]
 
 classifiers = [
     "Development Status :: 3 - Alpha",

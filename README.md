@@ -1,6 +1,6 @@
 # blackbull-session
 
-Signed-cookie session extension for the [BlackBull](https://github.com/TOKUJI/BlackBull) ASGI framework.
+Signed-cookie sessions for [BlackBull](https://github.com/TOKUJI/BlackBull), a native Python web framework.
 
 > ⚠ **Early Alpha — API may break between MINOR versions.**
 
@@ -30,29 +30,28 @@ pip install blackbull-session
 ## Use
 
 ```python
-import os
 from blackbull import BlackBull
 from blackbull_session import SessionExtension
 
 app = BlackBull()
+SessionExtension(app)  # reads BB_SESSION_SECRET
 
-# Eager — wire on construction.
-SessionExtension(app, secret=os.environ['BB_SESSION_SECRET'])
 
-# Or deferred — useful when the app is configured elsewhere.
-session = SessionExtension(secret=os.environ['BB_SESSION_SECRET'])
-session.init_app(app)
-
-@app.route(path='/')
+@app.route(path="/")
 async def index(conn):
-    # BlackBull threads a native Connection — the session lives on
-    # ``conn.state['session']``.
-    user = conn.state['session'].get('user')
-    conn.state['session']['hits'] = conn.state['session'].get('hits', 0) + 1
-    return ...
+    session = conn.state["session"]
+    session["hits"] = session.get("hits", 0) + 1
+    return f"Visits: {session['hits']}"
 ```
 
-After `init_app(app)`, the live extension is reachable at `app.extensions['session']`.
+Save the example as `example.py`, set `BB_SESSION_SECRET`, and start
+it with `blackbull example:app --bind 127.0.0.1:8000`. Use HTTPS to
+exercise the default Secure cookie. For loopback HTTP development, pass `secure=False`
+to `SessionExtension`.
+
+For deferred initialization, create `session = SessionExtension()` and call
+`session.init_app(app)` in place of `SessionExtension(app)`. The extension
+is then available at `app.extensions["session"]`.
 
 ## Configuration
 

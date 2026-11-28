@@ -8,6 +8,8 @@ will be ported here once the shim is removed.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from blackbull import BlackBull
@@ -297,3 +299,19 @@ async def test_push_request_headers_are_preserved_when_session_changes():
     push, response = await _drive(app, _conn(http_version='2'))
     assert list(push.header) == [(b'accept', b'text/css')]
     assert _set_cookie_of(response)
+
+
+
+def test_readme_example_preserves_session_between_requests(monkeypatch):
+    from blackbull.testing import TestClient
+
+    readme = Path(__file__).resolve().parents[1] / "README.md"
+    usage = readme.read_text(encoding="utf-8").split("## Use", 1)[1]
+    example = usage.split("```python\n", 1)[1].split("```", 1)[0]
+    monkeypatch.setenv("BB_SESSION_SECRET", SECRET.decode())
+    namespace = {"__name__": "readme_example"}
+    exec(compile(example, str(readme), "exec"), namespace)
+
+    with TestClient(namespace["app"], base_url="https://testserver") as client:
+        assert client.get("/").text == "Visits: 1"
+        assert client.get("/").text == "Visits: 2"
