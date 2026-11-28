@@ -1,6 +1,6 @@
 # blackbull-session
 
-Signed-cookie session extension for the [BlackBull](https://github.com/TOKUJI/BlackBull) ASGI framework.
+Signed-cookie sessions for [BlackBull](https://github.com/TOKUJI/BlackBull), a native Python web framework.
 
 > ⚠ **Early Alpha — API may break between MINOR versions.**
 
