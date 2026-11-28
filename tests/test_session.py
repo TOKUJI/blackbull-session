@@ -277,3 +277,23 @@ async def test_testclient_roundtrip_set_then_read():
         r2 = client.get('/whoami')
         assert r2.status_code == 200
         assert r2.text == 'alice'
+
+
+@pytest.mark.asyncio
+async def test_push_request_headers_are_preserved_when_session_changes():
+    from blackbull.native import NativeResponse
+    if not hasattr(NativeResponse, 'push'):
+        pytest.skip('native server push unavailable on this BlackBull version')
+
+    app = BlackBull()
+    SessionExtension(app, secret=SECRET)
+
+    @app.route(path='/')
+    async def index(conn, receive, send):
+        conn.state['session']['user'] = 'alice'
+        await send(NativeResponse(push='/style.css', header=[(b'accept', b'text/css')]))
+        await send(NativeResponse.complete(200, [], b'ok'))
+
+    push, response = await _drive(app, _conn(http_version='2'))
+    assert list(push.header) == [(b'accept', b'text/css')]
+    assert _set_cookie_of(response)

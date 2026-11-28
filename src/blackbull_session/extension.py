@@ -230,46 +230,32 @@ class SessionExtension:
             return
 
         async def wrapped_send(event):
-            # The ``@as_middleware`` class decorator normalises ``call_next``
-            # so the handler's sends arrive here as a single representation:
-            # a NativeResponse on the HTTP path (H1 + H2 since BlackBull
-            # Sprint 93), an ASGI dict on the WebSocket / external-ASGI
-            # lanes.  The Set-Cookie lands on the start / header arm — never
-            # on body chunks or trailers — and only when the session was
-            # modified.
             if not session._modified:
                 await send(event)
                 return
-            from blackbull.native import NativeResponse  # noqa: PLC0415
-            if isinstance(event, NativeResponse):
-                # Native HTTP path — presence is `is not None`, never
-                # truthiness; the header-arm append is zero-copy.
-                if event.header is None:
+            from blackbull.native import NativeResponse
+            native = isinstance(event, NativeResponse)
+            if native:
+                # A push carries promised request headers.
+                if event.header is None or getattr(event, 'push', None) is not None:
                     await send(event)
                     return
-                cookie = self._make_cookie(session)
-                if len(cookie) > self._COOKIE_WARN_SIZE:
-                    logger.warning(
-                        'session cookie is %d bytes — most browsers cap at '
-                        '~4 KiB.  Consider moving large state to a server-side '
-                        'store.', len(cookie))
-                # Two-arg form: append a single (name, value) pair.  The
-                # one-arg form takes a *list* of pairs.
+            elif event.get('type') != ASGIEvent.HTTP_RESPONSE_START:
+                await send(event)
+                return
+
+            cookie = self._make_cookie(session)
+            if len(cookie) > self._COOKIE_WARN_SIZE:
+                logger.warning(
+                    'session cookie is %d bytes — most browsers cap at '
+                    '~4 KiB.  Consider moving large state to a server-side '
+                    'store.', len(cookie))
+            if native:
                 event.header.append(b'set-cookie', cookie)
-            elif event.get('type') == ASGIEvent.HTTP_RESPONSE_START:
-                # H2 / external ASGI lane — plain dict start event.
-                cookie = self._make_cookie(session)
-                if len(cookie) > self._COOKIE_WARN_SIZE:
-                    logger.warning(
-                        'session cookie is %d bytes — most browsers cap at '
-                        '~4 KiB.  Consider moving large state to a server-side '
-                        'store.', len(cookie))
+            else:
                 headers = list(event.get('headers', []))
                 headers.append((b'set-cookie', cookie))
                 event = {**event, 'headers': headers}
-            else:
-                await send(event)
-                return
             await send(event)
 
         await call_next(conn, receive, wrapped_send)
