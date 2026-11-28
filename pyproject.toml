@@ -1,8 +1,6 @@
 [project]
 name = "blackbull-session"
-# ZeroVer (0.MINOR.PATCH).  Alpha suffix (aN) used during the TestPyPI
-# rehearsal cycle; first stable cut will be 0.1.0.
-version = "0.1.0a1"
+version = "0.2.0"
 description = "Signed-cookie sessions for the BlackBull native Python web framework."
 readme = "README.md"
 requires-python = ">=3.11"

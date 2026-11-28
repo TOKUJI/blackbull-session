@@ -23,6 +23,8 @@ The trade-offs compared with server-side session stores:
 
 ## Install
 
+Version 0.2.0 requires BlackBull 0.70.0 or later.
+
 ```bash
 pip install blackbull-session
 ```
@@ -52,6 +54,11 @@ to `SessionExtension`.
 For deferred initialization, create `session = SessionExtension()` and call
 `session.init_app(app)` in place of `SessionExtension(app)`. The extension
 is then available at `app.extensions["session"]`.
+
+### Upgrade from 0.1.0a1
+
+In native handlers, replace `scope["session"]` with
+`conn.state["session"]`, as shown above.
 
 ## Configuration
 

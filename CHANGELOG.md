@@ -8,6 +8,14 @@ commitment.
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-11-28
+
+### Changed
+
+- Read and write sessions through `conn.state["session"]` in native BlackBull handlers.
+- Require BlackBull 0.70.0 or later.
+- Verify wheel and source distributions against the latest BlackBull on Python 3.11–3.15 before publishing.
+
 ## [0.1.0a1] — 2026-06-14
 
 ### Added
