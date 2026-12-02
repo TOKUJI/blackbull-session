@@ -1,13 +1,7 @@
-"""Signed-cookie session extension for the BlackBull ASGI framework.
-
-Public surface::
-
-    from blackbull_session import SessionExtension
-
-See the package README for usage and configuration.
-"""
+"""Signed-cookie sessions and HTML form protection for BlackBull."""
+from blackbull_session.csrf import csrf_token, protect_form
 from blackbull_session.extension import SessionExtension
 
-__version__ = "0.1.0a1"
+__version__ = "0.3.0"
 
-__all__ = ["SessionExtension"]
+__all__ = ["SessionExtension", "csrf_token", "protect_form"]

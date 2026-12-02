@@ -1,6 +1,6 @@
 [project]
 name = "blackbull-session"
-version = "0.2.0"
+version = "0.3.0"
 description = "Signed-cookie sessions for the BlackBull native Python web framework."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -32,7 +32,7 @@ classifiers = [
 ]
 
 dependencies = [
-    "blackbull >= 0.70.0",
+    "blackbull >= 0.81.0",
 ]
 
 [project.urls]
@@ -46,7 +46,7 @@ Issues = "https://github.com/TOKUJI/blackbull-session/issues"
 testing = [
     "pytest",
     "pytest-asyncio",
-    "blackbull[testing] >= 0.70.0",
+    "blackbull[testing] >= 0.81.0",
 ]
 
 [tool.setuptools.packages.find]

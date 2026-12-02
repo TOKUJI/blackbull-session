@@ -8,6 +8,12 @@ commitment.
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-02
+
+### Added
+
+- Form CSRF protection with `csrf_token` and `protect_form`. Requires BlackBull 0.81.0 or later.
+
 ## [0.2.0] — 2026-11-28
 
 ### Changed

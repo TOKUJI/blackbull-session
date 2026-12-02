@@ -23,7 +23,7 @@ The trade-offs compared with server-side session stores:
 
 ## Install
 
-Version 0.2.0 requires BlackBull 0.70.0 or later.
+Version 0.3.0 requires BlackBull 0.81.0 or later.
 
 ```bash
 pip install blackbull-session
@@ -71,6 +71,13 @@ In native handlers, replace `scope["session"]` with
 | `httponly` | `True` | `HttpOnly` attribute — JavaScript can't read the cookie. |
 | `samesite` | `'Lax'` | `Strict` / `Lax` / `None` (string), or Python `None` to omit the attribute entirely. |
 | `path` | `'/'` | Cookie `Path` attribute. |
+
+## Cookie-authenticated HTML forms
+
+After installing `SessionExtension`, register form routes on a group with
+`app.group(middlewares=[protect_form])`. Import `protect_form` and `csrf_token`
+from `blackbull_session`. Render `csrf_token(conn)` in a hidden field named
+`csrf` and use URL-encoded forms. The helper reserves the session key `csrf`. Clear the session when the login identity changes.
 
 ## How it fits
 
